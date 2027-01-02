@@ -37,7 +37,7 @@ External links are not a blocking gate because many historical posts intentional
 
 Playwright rejects horizontal overflow in the representative page and image paths. Successful runs retain only the home and article screenshots used for responsive review; failed scenarios capture their current page automatically. Exact post counts, historical article copy, third-party analytics/comment script presence, disabled advertising markup, duplicate viewport checks for viewport-independent behavior, and legacy generated image filenames are intentionally not test contracts.
 
-The network I/O article exercises Mermaid on both desktop and mobile. Its sequence diagrams must fit the reading width; the comparison diagram can scroll within its own container without widening the page.
+On desktop and mobile, Mermaid blocks should render as visible diagrams. Sequence diagrams should fit the reading width. Wider diagrams may scroll inside their own containers without widening the page.
 
 ## How to Run the Gates
 

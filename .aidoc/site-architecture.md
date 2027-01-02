@@ -28,7 +28,7 @@ The migration intentionally changes presentation but not publication identity. H
 
 ## What the Site Contains
 
-`content/posts/` contains the 71 migrated posts. Every post has an explicit `url` captured from the preserved production archive rather than deriving paths from filenames or timezone behavior.
+Keep posts in `content/posts/`. Set an explicit `url` in each post's front matter so that filenames and timezone changes do not affect published links. Preserve the original URL when migrating a post.
 
 `assets/images/_fullsize/` contains the single author-owned copy of each image. Posts refer to that filename with ordinary Markdown paths such as `/images/photo.jpg`. Hugo's image render hook publishes the readable source URL and generates responsive `srcset` derivatives during each build; generated filenames are an implementation detail and never enter Git or authored content.
 
@@ -36,7 +36,7 @@ The migration intentionally changes presentation but not publication identity. H
 
 Google Analytics and Disqus remain template partials with their legacy identifiers. The responsive AdSense partial and identifiers remain available but render only when `params.adsEnabled` is true; disabling the switch removes both the ad container and provider script so unfilled inventory cannot leave blank space. `layouts/_markup/render-image.html` resolves authored image paths against `assets/images/_fullsize/`, emits intrinsic dimensions and responsive candidates, and preserves the source filename as a fallback URL. Authors add and commit one source image; generated derivatives belong only to the deployable artifact.
 
-Hugo natively treats `<!--more-->` as the summary divider, so the 69 migrated manual dividers retain their established excerpts without a custom plugin. New posts may instead set an explicit front-matter `summary` when a marker inside the body would be awkward.
+Hugo uses `<!--more-->` as the summary divider. Set an explicit front-matter `summary` instead when a marker inside the body would be awkward.
 
 For diagrams, set `mermaid: true` in the post front matter and write fenced `mermaid` blocks. Hugo keeps the escaped source in a `pre` element. Only opted-in pages load the pinned Mermaid browser script from jsDelivr to render the diagrams. When upgrading it, update the integrity hash as well.
 

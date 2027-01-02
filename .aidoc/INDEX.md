@@ -11,6 +11,10 @@ dependencies: []
 
 The site is a Hugo-built, responsive static blog that preserves the public URLs and assets of the legacy Jekyll release. This index is the main entry point for the complete production system; it links to Githook only where the site depends on that independently documented utility.
 
+## Documentation rule: keep the system independent of posts
+
+Document how the blog works, not which posts happen to use a feature. Replacing the entire post collection must not require rewriting these guides. Describe the feature, its configuration, and the expected behavior without relying on a particular post's title, URL, text, assets, or counts. For example, explain how to verify a diagram renders, not which article to open or what its diagram says.
+
 ## Related Docs
 
 | Document | Relationship |

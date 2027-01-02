@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { globSync, readFileSync } = require('node:fs');
+const { join, sep } = require('node:path');
 
 const thirdPartyRequests = /(googletagmanager|googlesyndication|disqus)\./;
 
@@ -32,15 +34,23 @@ test('home, archive, and an article are usable', async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath('article.png'), fullPage: true });
 });
 
-test('network I/O diagrams render without widening the article', async ({ page }) => {
+test('Mermaid diagrams render without widening the article', async ({ page }) => {
+  const article = globSync('**/*.html', { cwd: 'public' }).find(file => {
+    const html = readFileSync(join('public', file), 'utf8');
+    return /<article class=["']?article\b/.test(html) && /<pre class=["']?mermaid\b/.test(html);
+  });
+  test.skip(!article, 'No Mermaid diagrams in the generated site.');
   await page.route(thirdPartyRequests, route => route.abort());
-  await page.goto('/linux/2027/01/02/unix-network-io/');
-  const sequences = page.locator('.mermaid svg[aria-roledescription="sequence"]');
-  await expect(sequences).toHaveCount(5, { timeout: 15_000 });
-  await expect(page.locator('.mermaid svg[aria-roledescription="block"]')).toContainText('Completion signal');
-  for (const diagram of await sequences.all()) {
-    await expect(diagram).toBeVisible();
-    expect(await diagram.evaluate(svg => svg.parentElement.scrollWidth - svg.parentElement.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goto(`/${article.split(sep).join('/')}`);
+  const blocks = page.locator('.prose pre.mermaid');
+  await expect(blocks.first()).toBeVisible();
+  for (const block of await blocks.all()) {
+    const diagram = block.locator(':scope > svg');
+    await expect(diagram).toBeVisible({ timeout: 15_000 });
+    await expect(diagram).not.toHaveAttribute('aria-roledescription', 'error');
+    if (await diagram.getAttribute('aria-roledescription') === 'sequence') {
+      expect(await block.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
   }
   await expectNoHorizontalOverflow(page);
 });
