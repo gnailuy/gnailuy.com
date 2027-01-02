@@ -8,14 +8,13 @@ mermaid: true
 ---
 
 This note is about how an application handles network I/O in UNIX.
-The main goal is to reduce the time the application spends waiting for I/O.
+The main goal is to reduce the time the application is blocked on I/O.
 
 <!--more-->
 
 ## Five I/O models
 
-Take receiving a datagram as an example.
-We can divide the operation into two phases:
+We can divide receiving a datagram into two phases:
 
 1. Wait for the datagram to arrive and become available in the kernel's socket receive queue.
 2. Copy the data from the kernel buffer to the application buffer.
@@ -49,8 +48,9 @@ sequenceDiagram
 
 ### Non-blocking I/O (polling)
 
-On a non-blocking socket, if no datagram is available, `recvfrom()` returns `-1` immediately and sets `errno` to `EAGAIN` or `EWOULDBLOCK`.
-We can do other work and try again later.
+If no datagram is available on a non-blocking socket, `recvfrom()` returns `-1` immediately and sets `errno` to `EAGAIN` or `EWOULDBLOCK`.
+The application calls `recvfrom()` repeatedly to check whether the data is ready.
+This is called polling.
 
 ```mermaid
 sequenceDiagram
@@ -73,16 +73,15 @@ sequenceDiagram
     Note over A: Process datagram
 ```
 
-Note that if we keep calling `recvfrom()` in a tight loop, we may use a lot of CPU time without receiving any data.
-Non-blocking here means that the call does not wait for data to arrive.
-A successful call still returns after the data is copied.
+Polling takes more system calls and can use a lot of CPU time if we retry in a tight loop.
+Once the data is ready, `recvfrom()` copies it to the application buffer before returning, just as in blocking I/O.
 
 ### I/O multiplexing
 
 We can use `select()`, `poll()`, or `epoll_wait()` to wait for multiple sockets in one thread.
-For example, we pass a set of sockets to `select()` and wait until at least one of them is readable.
-`select()` updates the set to tell us which sockets are readable.
-We then call `recvfrom()` to get the data.
+For example, instead of polling each socket with `recvfrom()`, we can block in `select()` until at least one socket is readable.
+`select()` returns the number of ready descriptors and updates the read set.
+We then call `recvfrom()` on a readable socket to copy the data to the application buffer.
 
 ```mermaid
 sequenceDiagram
@@ -103,13 +102,7 @@ sequenceDiagram
     Note over A: Process datagram
 ```
 
-For one socket, we now have two system calls instead of one.
-The benefit is that we can wait for any of the sockets without polling each one with `recvfrom()`.
-
-Note that another thread may read the datagram after `select()` returns but before we call `recvfrom()`.
-With a non-blocking socket, we get `EAGAIN` or `EWOULDBLOCK` in this case instead of waiting for the next datagram.
-
-### Signal-driven I/O
+### Signal-driven I/O (`SIGIO`)
 
 We can ask the kernel to notify us with `SIGIO` when a socket becomes readable.
 On Linux, we install a signal handler with `sigaction()`, set the [signal recipient](https://man7.org/linux/man-pages/man2/F_SETOWN.2const.html) with `F_SETOWN`, and enable `O_ASYNC` on the socket.
@@ -135,7 +128,7 @@ sequenceDiagram
 ```
 
 The application can continue running while waiting for the signal.
-When the signal arrives, the handler can call `recvfrom()` or notify the main loop to do the read.
+In this example, the signal handler calls `recvfrom()` to copy the data to the application buffer.
 
 ### Asynchronous I/O
 
@@ -163,9 +156,10 @@ sequenceDiagram
     Note over A: On success, use data
 ```
 
-Unlike `SIGIO` in the previous example, this signal tells us that the read has finished.
-We check the result and, if the read succeeded, the data is already in the application buffer.
-There is no separate `recvfrom()` call.
+Note the difference between the two signals:
+
+- With signal-driven I/O, we are notified when the socket is **ready to read**. We still need to call `recvfrom()`.
+- With asynchronous I/O, we are notified when the **read is complete**. If it succeeded, the data is already in the application buffer.
 
 ### Summary
 
@@ -201,8 +195,8 @@ block-beta
 ### select
 
 With [select()](https://man7.org/linux/man-pages/man2/select.2.html), we use `fd_set` to specify the file descriptors to monitor.
-In glibc, the file descriptor number must be less than `FD_SETSIZE`, which is 1024.
-This is a limit on the descriptor number, not just the number of sockets we want to monitor.
+In glibc, `FD_SETSIZE` is 1024.
+Even if we monitor only one socket, its file descriptor number must be less than 1024.
 
 The timeout argument of `select()` is a `timeval` with seconds and microseconds.
 `pselect()` takes a `timespec` with seconds and nanoseconds.
@@ -211,6 +205,7 @@ The timeout argument of `select()` is a `timeval` with seconds and microseconds.
 
 [poll()](https://man7.org/linux/man-pages/man2/poll.2.html) takes an array of `pollfd` structures.
 We specify the events of interest for each descriptor in `events` and check `revents` on return.
+For example, `POLLIN` indicates that data is available to read, and `POLLHUP` indicates a hangup.
 There is no `FD_SETSIZE` limit, but the number of entries is still subject to the process's file descriptor limit.
 
 The timeout of `poll()` is in milliseconds.
@@ -219,12 +214,18 @@ Note that the unit of a timeout does not guarantee how precisely the thread will
 ### epoll
 
 With `select()` and `poll()`, we pass the set of file descriptors to the kernel for each call.
-With [epoll](https://man7.org/linux/man-pages/man7/epoll.7.html), the kernel keeps the set between calls.
+With [epoll](https://man7.org/linux/man-pages/man7/epoll.7.html), a Linux-specific interface, the kernel keeps the set between calls.
 
-1. `epoll_create1()` creates an `epoll` instance.
+1. `epoll_create()` or `epoll_create1()` creates an `epoll` instance in the kernel.
 2. `epoll_ctl()` adds, modifies, or removes entries in its interest list.
 3. When a monitored descriptor becomes ready, the kernel puts a reference to it on the ready list.
 4. `epoll_wait()` waits for events and returns entries from the ready list.
+
+The [Linux implementation](https://github.com/torvalds/linux/blob/v6.12/fs/eventpoll.c) uses a red-black tree for the registered descriptors and a linked list for the ready entries.
+A descriptor stays registered when it becomes ready.
+
+Multiple threads can wait on the same `epoll` instance.
+When a descriptor registered for edge-triggered notification (`EPOLLET`) becomes ready, the kernel wakes up just one of the waiting threads.
 
 `epoll` is especially useful when we monitor many sockets but only a few are ready at a time.
 For short-lived sockets, we also need to consider the cost of changing the interest list with `epoll_ctl()`.
