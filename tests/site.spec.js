@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { globSync, readFileSync } = require('node:fs');
+const { join, sep } = require('node:path');
 
 const thirdPartyRequests = /(googletagmanager|googlesyndication|disqus)\./;
 
@@ -27,8 +29,30 @@ test('home, archive, and an article are usable', async ({ page }, testInfo) => {
   await archivedPost.click();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   await expect(page.locator('.prose')).not.toBeEmpty();
+  await expect(page.locator('.prose pre.mermaid:not(:has(svg))')).toHaveCount(0, { timeout: 15_000 });
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: testInfo.outputPath('article.png'), fullPage: true });
+});
+
+test('Mermaid diagrams render without widening the article', async ({ page }) => {
+  const article = globSync('**/*.html', { cwd: 'public' }).find(file => {
+    const html = readFileSync(join('public', file), 'utf8');
+    return /<article class=["']?article\b/.test(html) && /<pre class=["']?mermaid\b/.test(html);
+  });
+  test.skip(!article, 'No Mermaid diagrams in the generated site.');
+  await page.route(thirdPartyRequests, route => route.abort());
+  await page.goto(`/${article.split(sep).join('/')}`);
+  const blocks = page.locator('.prose pre.mermaid');
+  await expect(blocks.first()).toBeVisible();
+  for (const block of await blocks.all()) {
+    const diagram = block.locator(':scope > svg');
+    await expect(diagram).toBeVisible({ timeout: 15_000 });
+    await expect(diagram).not.toHaveAttribute('aria-roledescription', 'error');
+    if (await diagram.getAttribute('aria-roledescription') === 'sequence') {
+      expect(await block.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  }
+  await expectNoHorizontalOverflow(page);
 });
 
 test('math-enabled posts render inline and display LaTeX', async ({ page }, testInfo) => {
