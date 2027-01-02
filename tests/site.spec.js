@@ -27,8 +27,22 @@ test('home, archive, and an article are usable', async ({ page }, testInfo) => {
   await archivedPost.click();
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
   await expect(page.locator('.prose')).not.toBeEmpty();
+  await expect(page.locator('.prose pre.mermaid:not(:has(svg))')).toHaveCount(0, { timeout: 15_000 });
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: testInfo.outputPath('article.png'), fullPage: true });
+});
+
+test('network I/O diagrams render without widening the article', async ({ page }) => {
+  await page.route(thirdPartyRequests, route => route.abort());
+  await page.goto('/linux/2027/01/02/unix-network-io/');
+  const sequences = page.locator('.mermaid svg[aria-roledescription="sequence"]');
+  await expect(sequences).toHaveCount(5, { timeout: 15_000 });
+  await expect(page.locator('.mermaid svg[aria-roledescription="block"]')).toContainText('Completion signal');
+  for (const diagram of await sequences.all()) {
+    await expect(diagram).toBeVisible();
+    expect(await diagram.evaluate(svg => svg.parentElement.scrollWidth - svg.parentElement.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await expectNoHorizontalOverflow(page);
 });
 
 test('math-enabled posts render inline and display LaTeX', async ({ page }, testInfo) => {

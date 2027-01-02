@@ -38,6 +38,8 @@ Google Analytics and Disqus remain template partials with their legacy identifie
 
 Hugo natively treats `<!--more-->` as the summary divider, so the 69 migrated manual dividers retain their established excerpts without a custom plugin. New posts may instead set an explicit front-matter `summary` when a marker inside the body would be awkward.
 
+For diagrams, set `mermaid: true` in the post front matter and write fenced `mermaid` blocks. Hugo keeps the escaped source in a `pre` element. Only opted-in pages load the pinned Mermaid browser script from jsDelivr to render the diagrams. When upgrading it, update the integrity hash as well.
+
 The static `/404.html` page retains the legacy three-second redirect to `/archive/`. `/404.html` and `/50x.html` are build invariants; the serving layer maps runtime 404 and 5xx responses to those generated pages while preserving the error status.
 
 ## Invariants
